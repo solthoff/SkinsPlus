@@ -114,6 +114,13 @@ input:focus,select:focus{border-color:var(--green-light)}
 .sc-note{font-size:12px;color:var(--text-mid);margin-top:10px;line-height:1.45}
 .modal-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,42,28,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50}
 .modal-card{background:var(--white);width:100%;max-width:600px;border-radius:16px 16px 0 0;padding:1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom))}
+.live-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#1f9d6b;margin-right:6px;vertical-align:middle;animation:livepulse 1.8s ease-in-out infinite}
+.live-dot.warn{background:#c9a84c}
+.live-dot.bad{background:#9b2c2c;animation:none}
+.nav-back .live-dot{background:#7df0b5}.nav-back .live-dot.warn{background:#f0c040}.nav-back .live-dot.bad{background:#ff8a8a}
+@keyframes livepulse{0%,100%{opacity:1}50%{opacity:.35}}
+.live-status{display:flex;align-items:center;gap:2px;font-size:13px;font-weight:700;color:var(--green);margin-bottom:8px}
+.live-link-box{background:var(--green-faint);border:1px solid var(--green-pale);border-radius:8px;padding:9px 11px;font-size:13px;word-break:break-all;color:var(--text-dark);margin-bottom:12px}
 body.watch-mode #summary-back,body.watch-mode #summary-share,body.watch-mode #summary-live{display:none}
 .sc-table .sc-row-par td,.sc-table .sc-row-hcp td{font-size:10px;color:var(--text-muted);font-weight:500;background:#f9fcfa;height:20px}
 .sc-table .sc-row-par .sc-label-col,.sc-table .sc-row-hcp .sc-label-col{color:var(--text-muted);font-weight:600;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
@@ -153,6 +160,7 @@ body.watch-mode #summary-back,body.watch-mode #summary-share,body.watch-mode #su
     </div>
   </div>
   <div class="content">
+    <div id="restore-banner" class="card" style="display:none;background:var(--yellow-pale);border-color:#e8d88a"></div>
     <div id="round-banner" class="card" style="display:none;background:var(--yellow-pale);border-color:#e8d88a">
       <div style="font-weight:700;font-size:14px;color:var(--text-dark);margin-bottom:4px">Round in progress</div>
       <p style="font-size:13px;color:var(--text-mid);margin-bottom:10px;line-height:1.4">You can change handicaps and bet amounts. Scores are kept and everything recalculates.</p>
@@ -236,7 +244,7 @@ body.watch-mode #summary-back,body.watch-mode #summary-share,body.watch-mode #su
       <div style="text-align:right">
         <div class="hole-nine-badge" id="hole-nine-badge">Pine nine</div>
         <div id="hole-info" style="font-size:13px;opacity:.85;margin-top:4px;color:white"></div>
-        <button class="nav-back" onclick="openLiveShare()" style="margin:8px 0 0">Share live view &#8599;</button>
+        <button class="nav-back" id="live-btn" onclick="openLiveShare()" style="margin:8px 0 0">Share live view &#8599;</button>
       </div>
     </div>
   </div>
@@ -302,20 +310,30 @@ body.watch-mode #summary-back,body.watch-mode #summary-share,body.watch-mode #su
 <div id="live-modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeLiveShare()">
   <div class="modal-card">
     <div class="card-title" style="margin-bottom:8px">&#128225; Share live view</div>
+    <div id="live-status" class="live-status" style="display:none"><span id="live-status-dot" class="live-dot"></span><span id="live-status-text"></span></div>
     <p id="live-desc" style="font-size:13px;color:var(--text-mid);line-height:1.45;margin-bottom:12px"></p>
+    <div id="live-link-box" class="live-link-box" style="display:none"></div>
     <div class="checkbox-item" onclick="toggleLiveMoney()" style="margin-bottom:4px">
       <div class="check-toggle" id="live-money-toggle"></div>
       <span>Include money (settlement &amp; bet amounts)</span>
     </div>
     <p style="font-size:11px;color:var(--text-muted);margin:0 0 14px 26px;line-height:1.4">Off: players see scores, skins and bonuses only.</p>
+    <button class="btn btn-primary btn-full" id="live-go-btn" style="margin-bottom:8px" onclick="startLive()">Start live sharing</button>
     <button class="btn btn-primary btn-full" id="live-share-btn" style="margin-bottom:8px" onclick="doLiveShare()">Share link</button>
     <button class="btn btn-full" id="live-copy-btn" style="margin-bottom:8px" onclick="doLiveCopy()">Copy link</button>
+    <button class="btn btn-full" id="live-snap-btn" style="margin-bottom:8px" onclick="doSnapshotShare()">Send a one-time snapshot instead</button>
+    <button class="btn btn-full btn-danger" id="live-stop-btn" style="margin-bottom:8px" onclick="stopLive()">Stop sharing</button>
     <button class="btn btn-full" onclick="closeLiveShare()">Close</button>
     <p id="live-msg" style="font-size:12px;color:var(--green-mid);font-weight:600;margin-top:10px;min-height:16px;text-align:center"></p>
   </div>
 </div>
 
 <script>
+// ── LIVE SHARING SETTINGS ─────────────────────────────────────────────────────
+// Paste your Firebase project's web-app settings here to turn on live sharing (see the setup guide).
+// Leave empty for snapshot-only sharing. These values are not secrets: your database rules protect the data.
+const LIVE_CONFIG={apiKey:'AIzaSyANkdpVS7pKzl2xkLD4klXwxalWo8qVlpI',authDomain:'skins-plus.firebaseapp.com',databaseURL:'https://skins-plus-default-rtdb.firebaseio.com',projectId:'skins-plus',appId:'1:1036926837814:web:2df678235aac5f4a1fa497'};
+
 const DEFAULT_NINES={
   Pine:[{par:5,hcp:4},{par:4,hcp:7},{par:4,hcp:2},{par:4,hcp:5},{par:3,hcp:8},{par:4,hcp:1},{par:4,hcp:6},{par:3,hcp:9},{par:5,hcp:3}],
   Cypress:[{par:4,hcp:6},{par:5,hcp:2},{par:3,hcp:9},{par:4,hcp:3},{par:4,hcp:7},{par:3,hcp:8},{par:5,hcp:1},{par:4,hcp:4},{par:4,hcp:5}],
@@ -357,7 +375,7 @@ function renderNineEditor(){
   holes.forEach((h,i)=>{html+='<div class="hole-editor-row"><span style="font-size:13px;font-weight:600;color:var(--text-muted)">'+(i+1)+'</span><span style="font-size:13px">'+currentNineEdit+'</span><input class="mini-input" type="number" min="3" max="5" value="'+h.par+'" id="ep-'+i+'"><input class="mini-input" type="number" min="1" max="9" value="'+h.hcp+'" id="eh-'+i+'"></div>';});
   document.getElementById('nine-editor').innerHTML=html;
 }
-function saveAndBack(){flushCurrentNine();goTo('screen-setup');}
+function saveAndBack(){flushCurrentNine();saveLocal();goTo('screen-setup');}
 
 let savedPlayers=['Brent','Chip','Cookie','Fish','Jason','Steve','Tom'];
 let state={course:'pine-cypress',players:[],skinVal:1,sandieVal:1,greenieVal:1,chipinVal:1,birdieVal:5,ojWin:3,ojLose:2,currentHole:0,
@@ -398,9 +416,10 @@ function syncBetInputs(){
 function startRound(){
   if(state.players.length<2){alert('Add at least 2 players.');return;}
   if(state.roundActive&&!confirm('Start a new round? This will erase all scores entered so far.'))return;
+  if(!state.roundActive){const sv=readSaved();if(sv){if(!confirm('There\u2019s a saved round in progress on this phone. Starting a new round replaces it. Continue?'))return;discardSavedQuiet(sv);$('restore-banner').style.display='none';}}
   readBets();
   state.holeData=Array.from({length:18},()=>({scores:{},sandies:{},greenies:{},chipins:{},birdies:{},ojs:[]}));
-  state.currentHole=0;state.roundActive=true;renderHole();goTo('screen-hole');
+  state.currentHole=0;state.roundActive=true;state.isDemo=false;renderHole();goTo('screen-hole');
 }
 // Return to the round in progress with scores intact (after editing handicaps / bet amounts on setup)
 function resumeRound(){
@@ -481,6 +500,7 @@ function renderOJs(){
     }
     return h+'</div>';
   }).join('');
+  onRoundChanged();
 }
 
 function toggleOjTarget(pi){const hd=state.holeData[state.currentHole],idx=hd.ojs.findIndex(o=>o.putter===pi);if(idx>=0)hd.ojs.splice(idx,1);else hd.ojs.push({putter:pi,callers:[],result:null,reversed:false});renderOJs();}
@@ -752,14 +772,7 @@ function loadWatchFromHash(){
   document.body.classList.add('watch-mode');
   const sn=parseSnapshot(decodeSnap(m[1]));
   $('summary-title').textContent='Live View';
-  if(!sn){
-    document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
-    $('screen-summary').classList.add('active');
-    $('summary-course').textContent='';$('watch-banner').style.display='none';
-    $('standings-section').innerHTML='';$('scorecard-section').innerHTML='';
-    $('summary-content').innerHTML='<div class="card"><div class="card-title">This link couldn\u2019t be opened</div><p style="font-size:13px;color:var(--text-mid);line-height:1.45">It looks incomplete or damaged. Ask the scorer to share it again.</p></div>';
-    return true;
-  }
+  if(!sn){showWatchError('This link couldn\u2019t be opened','It looks incomplete or damaged. Ask the scorer to share it again.');return true;}
   applySnapshot(sn);
   goTo('screen-summary'); // computeSummary() renders standings, scorecard and details (watch-aware)
   const thru=holesThru(),d=new Date(sn.t);
@@ -769,23 +782,183 @@ function loadWatchFromHash(){
   return true;
 }
 
+// -- backend: Firebase Realtime Database (loaded only when live sharing is used) --
+// Data lives at rounds/<CODE> = {owner, t, snap}. Anyone with the code can read it; only the
+// phone that created it (anonymous sign-in, same device) can change or delete it. See the rules file.
+const FB_VERSION='10.14.1';
+let _fbBackend=null;
+function liveAvailable(){return !!(window.__LIVE_BACKEND__||(LIVE_CONFIG.apiKey&&LIVE_CONFIG.databaseURL));}
+function getBackend(){
+  if(window.__LIVE_BACKEND__)return Promise.resolve(window.__LIVE_BACKEND__);
+  if(!_fbBackend)_fbBackend=makeFirebaseBackend();
+  return Promise.resolve(_fbBackend);
+}
+function makeFirebaseBackend(){
+  const base='https://www.gstatic.com/firebasejs/'+FB_VERSION+'/';
+  let core=null,auth=null;
+  async function loadCore(){
+    if(!core){
+      const [appM,dbM]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-database.js')]);
+      const app=appM.initializeApp(LIVE_CONFIG);
+      core={app,dbM,db:dbM.getDatabase(app)};
+    }
+    return core;
+  }
+  async function loadAuth(){ // only the phone that scores needs to sign in (anonymously)
+    const c=await loadCore();
+    if(!auth){
+      const authM=await import(base+'firebase-auth.js');
+      const a=authM.getAuth(c.app);
+      await a.authStateReady();
+      if(!a.currentUser)await authM.signInAnonymously(a);
+      auth=a;
+    }
+    return c;
+  }
+  const path=code=>'rounds/'+code;
+  async function write(code,snap){
+    const c=await loadAuth();
+    await c.dbM.set(c.dbM.ref(c.db,path(code)),{owner:auth.currentUser.uid,t:Date.now(),snap});
+  }
+  return {
+    start:write,
+    push:write,
+    async stop(code){const c=await loadAuth();await c.dbM.remove(c.dbM.ref(c.db,path(code)));},
+    subscribe(code,onData,onConn){
+      const offs=[];let dead=false;
+      loadCore().then(c=>{
+        if(dead)return;
+        offs.push(c.dbM.onValue(c.dbM.ref(c.db,path(code)),
+          s=>{const v=s.val();onData(v&&typeof v.snap==='string'?{exists:true,snap:v.snap,t:v.t}:{exists:false});},
+          err=>onData({error:err.code||err.message})));
+        if(onConn)offs.push(c.dbM.onValue(c.dbM.ref(c.db,'.info/connected'),s=>onConn(!!s.val())));
+      }).catch(err=>onData({error:err.code||err.message}));
+      return ()=>{dead=true;offs.forEach(f=>f());};
+    },
+    watchConn(cb){
+      const offs=[];let dead=false;
+      loadCore().then(c=>{if(!dead)offs.push(c.dbM.onValue(c.dbM.ref(c.db,'.info/connected'),s=>cb(!!s.val())));}).catch(()=>{});
+      return ()=>{dead=true;offs.forEach(f=>f());};
+    }
+  };
+}
+
+// -- scorer: live sharing state --
+const live={active:false,code:null,money:false,lastKey:'',pending:0,lastSync:0,error:'',conn:true};
+const CODE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 symbols, no I/O/0/1
+const CODE_RE=/^[A-HJ-NP-Z2-9]{8}$/;
+function genCode(){const a=new Uint8Array(8);crypto.getRandomValues(a);return Array.from(a,x=>CODE_ALPHABET[x%32]).join('');}
+function liveURL(){return location.origin+location.pathname+'?live='+live.code;}
+function withTimeout(p,ms){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej({code:'timeout',message:'timed out'}),ms))]);}
+function snapKey(money){const s=makeSnapshot(money);s.t=0;return JSON.stringify(s);} // ignores the timestamp, so unchanged rounds aren't re-sent
+
+let _connOff=null;
+function watchLiveConn(be){
+  if(_connOff){_connOff();_connOff=null;}
+  if(be.watchConn)_connOff=be.watchConn(ok=>{live.conn=ok;updateLiveBadge();});
+}
+async function startLive(){
+  const btn=$('live-go-btn');btn.disabled=true;liveMsg('Starting\u2026');
+  let be=null,code=null;
+  try{
+    be=await getBackend();
+    code=genCode();
+    await withTimeout(be.start(code,JSON.stringify(makeSnapshot(liveMoney))),12000);
+    live.active=true;live.code=code;live.money=liveMoney;live.error='';live.conn=true;
+    live.lastKey=snapKey(liveMoney);live.lastSync=Date.now();
+    watchLiveConn(be);saveLocal();liveMsg('');
+  }catch(e){
+    live.active=false;live.code=null;
+    if(be&&code){try{be.stop(code);}catch(_){}} // best effort: don't leave a half-created round behind
+    liveMsg('Couldn\u2019t start live sharing: '+(e.code||e.message||e)+(e.code==='timeout'?' \u2014 check your signal and try again.':''));
+  }
+  btn.disabled=false;renderLiveModal();updateLiveBadge();
+}
+let _pushTimer=null;
+function scheduleLivePush(){if(!live.active)return;clearTimeout(_pushTimer);_pushTimer=setTimeout(pushLive,400);}
+async function pushLive(){
+  if(!live.active)return;
+  const key=snapKey(live.money);
+  if(key===live.lastKey)return;
+  const snap=JSON.stringify(makeSnapshot(live.money));
+  live.pending++;updateLiveBadge();
+  try{
+    const be=await getBackend();
+    await be.push(live.code,snap);
+    live.lastKey=key;live.lastSync=Date.now();live.error='';
+  }catch(e){live.error=e.code||e.message||'error';}
+  live.pending--;updateLiveBadge();
+}
+async function stopLive(){
+  if(!confirm('Stop sharing? The link will stop working for everyone.'))return;
+  const code=live.code;
+  live.active=false;live.code=null;live.error='';clearTimeout(_pushTimer);
+  if(_connOff){_connOff();_connOff=null;}
+  saveLocal();
+  try{const be=await getBackend();await withTimeout(be.stop(code),8000);liveMsg('Sharing stopped.');}
+  catch(e){liveMsg('Stopped here, but couldn\u2019t delete the online copy ('+(e.code||e.message)+').');}
+  renderLiveModal();updateLiveBadge();
+}
+function liveState(){
+  if(!live.active)return 'off';
+  if(live.error)return 'error';
+  if(!live.conn)return 'offline';
+  if(live.pending>0)return 'syncing';
+  return 'live';
+}
+function updateLiveBadge(){
+  const st=liveState(),b=$('live-btn');
+  if(b){
+    const cls={live:'live-dot',syncing:'live-dot warn',offline:'live-dot warn',error:'live-dot bad'}[st];
+    const txt={live:'LIVE',syncing:'SYNCING',offline:'OFFLINE',error:'NOT SYNCING'}[st];
+    b.innerHTML=st==='off'?'Share live view &#8599;':'<span class="'+cls+'"></span>'+txt+' &#8599;';
+  }
+  if($('live-modal').style.display==='flex')renderLiveModal();
+}
+
 // -- scorer: share sheet --
-let liveMoney=false;
 function isHosted(){return /^https?:$/.test(location.protocol);}
 function liveMsg(t){$('live-msg').textContent=t;}
-function openLiveShare(){
-  liveMoney=false;$('live-money-toggle').classList.remove('checked');liveMsg('');
-  const hosted=isHosted();
-  $('live-desc').textContent=hosted
-    ?'Send players a link. They\u2019ll see a read-only scorecard and skins standings as of right now. Share again after more holes to send an update.'
-    :'This copy of the app isn\u2019t on a web address, so a link wouldn\u2019t open on other phones. Instead, send a read-only snapshot file as of right now. Share again after more holes to send an update.';
+let liveMoney=false;
+function renderLiveModal(){
+  const hosted=isHosted(),liveMode=liveAvailable()&&hosted,on=live.active;
+  const show=(id,v)=>{$(id).style.display=v?'':'none';};
+  $('live-money-toggle').classList.toggle('checked',liveMoney);
+  show('live-status',on);show('live-link-box',on);
+  show('live-go-btn',liveMode&&!on);
+  show('live-share-btn',!liveMode||on);
+  show('live-copy-btn',on||(!liveMode&&hosted));
+  show('live-snap-btn',liveMode&&!on);
+  show('live-stop-btn',on);
   $('live-share-btn').textContent=hosted?'Share link':'Share snapshot file';
-  $('live-copy-btn').style.display=hosted?'':'none';
+  if(on){
+    const st=liveState();
+    $('live-status-dot').className={live:'live-dot',syncing:'live-dot warn',offline:'live-dot warn',error:'live-dot bad'}[st];
+    $('live-status-text').textContent={live:'Live \u2014 updating automatically',syncing:'Syncing\u2026',offline:'Offline \u2014 will catch up when you have signal',error:'Not syncing: '+live.error+' (retries on your next score)'}[st];
+    $('live-link-box').textContent=liveURL();
+    $('live-desc').textContent='Send this link to your group. Their view updates by itself as you enter scores, and they can only watch.';
+  }else if(liveMode){
+    $('live-desc').textContent='Players get a short link that updates by itself as you enter scores, and they can only watch. Stop sharing any time to turn the link off.';
+  }else{
+    $('live-desc').textContent=hosted
+      ?'Send players a link. They\u2019ll see a read-only scorecard and skins standings as of right now. Share again after more holes to send an update.'
+      :'This copy of the app isn\u2019t on a web address, so a link wouldn\u2019t open on other phones. Instead, send a read-only snapshot file as of right now. Share again after more holes to send an update.';
+  }
+}
+function openLiveShare(){
+  if(!live.active)liveMoney=false;
+  liveMsg('');
+  if(live.active&&live.error){live.lastKey='';pushLive();}
+  renderLiveModal();
   $('live-modal').style.display='flex';
 }
 function closeLiveShare(){$('live-modal').style.display='none';}
-function toggleLiveMoney(){liveMoney=!liveMoney;$('live-money-toggle').classList.toggle('checked',liveMoney);}
-function liveLink(){return location.href.split('#')[0]+'#watch='+encodeSnap(makeSnapshot(liveMoney));}
+function toggleLiveMoney(){
+  liveMoney=!liveMoney;
+  if(live.active){live.money=liveMoney;saveLocal();pushLive();}
+  renderLiveModal();
+}
+function liveLink(){return location.href.split('#')[0]+'#watch='+encodeSnap(makeSnapshot(liveMoney));} // one-time snapshot link
 async function copyText(t){
   try{await navigator.clipboard.writeText(t);return true;}
   catch(e){
@@ -796,23 +969,119 @@ async function copyText(t){
   }
 }
 function liveStamp(){return new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
-async function doLiveShare(){
+async function shareUrl(url){
   const thru=holesThru();
-  if(isHosted()){
-    const url=liveLink();
-    if(navigator.share){
-      try{await navigator.share({title:'Skins+ \u2014 live view',text:thru?'Round in progress, through hole '+thru:'Round starting',url});closeLiveShare();return;}
-      catch(e){if(e.name==='AbortError')return;}
-    }
-    liveMsg(await copyText(url)?'Link copied \u2014 paste it into your group chat.':'Couldn\u2019t copy automatically.');
-  }else{
-    computeSummary(); // refresh derived data (_shareArgs, _recap, _carried)
-    const html=buildShareHTML(...window._shareArgs,{money:liveMoney,live:true,thru,stamp:liveStamp()});
-    await shareFile(html,'skins-plus-live-'+new Date().toISOString().slice(0,10)+'.html','Skins+ \u2014 live view');
-    closeLiveShare();
+  if(navigator.share){
+    try{await navigator.share({title:'Skins+ \u2014 live view',text:thru?'Round in progress, through hole '+thru:'Round starting',url});closeLiveShare();return;}
+    catch(e){if(e.name==='AbortError')return;}
   }
+  liveMsg(await copyText(url)?'Link copied \u2014 paste it into your group chat.':'Couldn\u2019t copy automatically.');
 }
-async function doLiveCopy(){liveMsg(await copyText(liveLink())?'Link copied \u2014 paste it into your group chat.':'Couldn\u2019t copy automatically.');}
+async function doSnapshotShare(){
+  if(isHosted()){await shareUrl(liveLink());return;}
+  computeSummary(); // refresh derived data (_shareArgs, _recap, _carried)
+  const html=buildShareHTML(...window._shareArgs,{money:liveMoney,live:true,thru:holesThru(),stamp:liveStamp()});
+  await shareFile(html,'skins-plus-live-'+new Date().toISOString().slice(0,10)+'.html','Skins+ \u2014 live view');
+  closeLiveShare();
+}
+async function doLiveShare(){if(live.active)await shareUrl(liveURL());else await doSnapshotShare();}
+async function doLiveCopy(){liveMsg(await copyText(live.active?liveURL():liveLink())?'Link copied \u2014 paste it into your group chat.':'Couldn\u2019t copy automatically.');}
+
+// -- viewer: opening a ?live=CODE link (updates by itself) --
+let _liveUnsub=null,_liveFirst=true,_liveConnOk=true,_liveLast=null;
+function showWatchError(title,msg){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  $('screen-summary').classList.add('active');
+  $('summary-title').textContent='Live View';$('summary-course').textContent='';
+  $('watch-banner').style.display='none';$('standings-section').innerHTML='';$('scorecard-section').innerHTML='';
+  $('summary-content').innerHTML='<div class="card"><div class="card-title">'+title+'</div><p style="font-size:13px;color:var(--text-mid);line-height:1.45">'+msg+'</p></div>';
+  _liveFirst=true;
+}
+function renderLiveBanner(sn){
+  const thru=holesThru(),d=new Date(sn.t);
+  const when=isNaN(d)?'':d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  const b=$('watch-banner');b.style.display='block';
+  b.innerHTML='<strong><span class="'+(_liveConnOk?'live-dot':'live-dot warn')+'"></span>Live</strong>'+(thru?' \u2014 through hole '+thru:'')+(when?' \u00b7 updated '+when:'')+(_liveConnOk?'':'<br>Reconnecting\u2026 showing the last update.');
+}
+function onLiveData(d){
+  if(d.error){showWatchError('Live view unavailable','Couldn\u2019t load this round ('+d.error+'). Check your connection, or ask the scorer for a new link.');return;}
+  if(!d.exists){showWatchError('Not being shared right now','This round isn\u2019t being shared (or the link is wrong). Ask the scorer for a new link.');return;}
+  let sn=null;try{sn=parseSnapshot(JSON.parse(d.snap));}catch(e){}
+  if(!sn){showWatchError('Live view unavailable','This round\u2019s data couldn\u2019t be read. Ask the scorer to share again.');return;}
+  _liveLast=sn;applySnapshot(sn);
+  if(_liveFirst){goTo('screen-summary');_liveFirst=false;}  // first render scrolls to top
+  else computeSummary();                                    // later updates re-render in place (no scroll jump)
+  renderLiveBanner(sn);
+}
+function onLiveConn(ok){_liveConnOk=ok;if(_liveLast)renderLiveBanner(_liveLast);}
+function loadLiveFromQuery(){
+  const raw=new URLSearchParams(location.search).get('live');
+  if(raw===null)return false;
+  document.body.classList.add('watch-mode');
+  $('summary-title').textContent='Live View';
+  const code=raw.toUpperCase();
+  if(!CODE_RE.test(code)){showWatchError('This link couldn\u2019t be opened','It looks incomplete or damaged. Ask the scorer to share it again.');return true;}
+  if(!liveAvailable()){showWatchError('Live view isn\u2019t set up','This copy of the app isn\u2019t connected to live sharing.');return true;}
+  showWatchError('Connecting\u2026','Loading the round.');
+  getBackend().then(be=>{_liveUnsub=be.subscribe(code,onLiveData,onLiveConn);})
+    .catch(e=>showWatchError('Live view unavailable','Couldn\u2019t connect ('+(e.code||e.message)+').'));
+  return true;
+}
+
+// -- scorer's phone: autosave the round so a reload or phone call doesn't lose it --
+const LS_KEY='skinsplus.round.v1';
+function saveLocal(){
+  try{
+    if(!state.roundActive||state.isDemo||document.body.classList.contains('watch-mode'))return;
+    localStorage.setItem(LS_KEY,JSON.stringify({t:Date.now(),
+      state:{course:state.course,players:state.players,skinVal:state.skinVal,sandieVal:state.sandieVal,greenieVal:state.greenieVal,chipinVal:state.chipinVal,birdieVal:state.birdieVal,ojWin:state.ojWin,ojLose:state.ojLose,currentHole:state.currentHole,holeData:state.holeData},
+      nines:nineData,
+      live:live.active?{code:live.code,money:live.money}:null}));
+  }catch(e){}
+}
+function readSaved(){
+  try{
+    const s=JSON.parse(localStorage.getItem(LS_KEY)||'null');
+    if(!s||!s.state||!Array.isArray(s.state.players)||s.state.players.length<2||!Array.isArray(s.state.holeData)||s.state.holeData.length!==18)return null;
+    if(!COURSE_COMBOS[s.state.course])return null;
+    if(Date.now()-s.t>20*3600*1000)return null; // older than 20 hours: treat as a finished round
+    return s;
+  }catch(e){return null;}
+}
+function clearSaved(){try{localStorage.removeItem(LS_KEY);}catch(e){}}
+function onRoundChanged(){saveLocal();scheduleLivePush();}
+function restoreOffer(){
+  const s=readSaved(),el=$('restore-banner');
+  if(!s){el.style.display='none';return;}
+  let thru=0;s.state.holeData.forEach((h,i)=>{if(h&&h.scores&&Object.keys(h.scores).length)thru=i+1;});
+  const when=new Date(s.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  el.innerHTML='<div style="font-weight:700;font-size:14px;color:var(--text-dark);margin-bottom:4px">Round in progress found</div>'
+    +'<p style="font-size:13px;color:var(--text-mid);margin-bottom:10px;line-height:1.4">'+s.state.players.map(p=>p.name).join(', ')+' \u00b7 '+(thru?'through hole '+thru:'no scores yet')+' \u00b7 saved '+when+(s.live?' \u00b7 live link on':'')+'</p>'
+    +'<div style="display:flex;gap:8px"><button class="btn btn-primary" style="flex:1" onclick="resumeSaved()">Resume round</button><button class="btn" onclick="discardSaved()">Discard</button></div>';
+  el.style.display='block';
+}
+function resumeSaved(){
+  const s=readSaved();if(!s)return;
+  Object.assign(state,s.state);state.roundActive=true;state.isDemo=false;
+  if(s.nines)nineData=s.nines;
+  $('course-select').value=state.course;
+  if(s.live&&s.live.code&&CODE_RE.test(s.live.code)&&liveAvailable()&&isHosted()){
+    live.active=true;live.code=s.live.code;live.money=!!s.live.money;liveMoney=live.money;live.lastKey='';live.error='';live.conn=true;
+    getBackend().then(watchLiveConn);
+  }
+  $('restore-banner').style.display='none';
+  goTo('screen-hole'); // renders the hole, re-saves, and re-syncs the live view
+  updateLiveBadge();
+}
+async function discardSavedQuiet(s){
+  clearSaved();
+  if(s&&s.live&&CODE_RE.test(s.live.code)&&liveAvailable()){try{const be=await getBackend();await withTimeout(be.stop(s.live.code),8000);}catch(e){}}
+}
+function discardSaved(){
+  if(!confirm('Discard the saved round? Its scores will be erased.'))return;
+  const s=readSaved();$('restore-banner').style.display='none';
+  discardSavedQuiet(s);
+}
 
 function makeLedger(n){return Array.from({length:n},()=>Array(n).fill(0));}
 function transferPair(ledger,winner,loser,amount){ledger[winner][loser]+=amount;}
@@ -1026,7 +1295,7 @@ function loadDemo(){
   // OJ
   state.holeData[9].ojs=[{putter:3,callers:[0,2],result:'defended',reversed:false}];
 
-  state.currentHole=0;state.roundActive=true;
+  state.currentHole=0;state.roundActive=true;state.isDemo=true;
   document.getElementById('course-select').value='pine-cypress';
   computeSummary();
   goTo('screen-summary');
@@ -1158,7 +1427,9 @@ function toggleSection(id,hdr){
 }
 
 updateSetupMode();
-loadWatchFromHash();
+if(!loadLiveFromQuery()&&!loadWatchFromHash())restoreOffer();
+window.addEventListener('online',()=>{if(live.active&&live.error){live.lastKey='';pushLive();}});
+updateLiveBadge();
 window.addEventListener('hashchange',()=>{
   if(/^#watch=/.test(location.hash)&&(document.body.classList.contains('watch-mode')||!state.roundActive)){loadWatchFromHash();window.scrollTo(0,0);}
 });
